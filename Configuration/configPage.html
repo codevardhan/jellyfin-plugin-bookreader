@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Book Reader</title>
+</head>
+<body>
+<div id="BookReaderConfigPage"
+     data-role="page"
+     class="page type-interior pluginConfigurationPage"
+     data-pluginid="a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="BookReaderConfigForm">
+
+                <fieldset class="verticalSection-extrabottompadding">
+                    <legend>Library</legend>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="DefaultPageSize">
+                            Default page size
+                        </label>
+                        <input id="DefaultPageSize" name="DefaultPageSize" type="number"
+                               is="emby-input" min="1" max="1000" required />
+                        <div class="fieldDescription">
+                            Books returned per page when a client does not ask for a specific limit.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxPageSize">
+                            Maximum page size
+                        </label>
+                        <input id="MaxPageSize" name="MaxPageSize" type="number"
+                               is="emby-input" min="1" max="1000" required />
+                        <div class="fieldDescription">
+                            Upper bound on the limit a client may request. Larger requests are clamped.
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="verticalSection-extrabottompadding">
+                    <legend>Reading sessions</legend>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="StaleSessionTimeoutMinutes">
+                            Stale session timeout (minutes)
+                        </label>
+                        <input id="StaleSessionTimeoutMinutes" name="StaleSessionTimeoutMinutes"
+                               type="number" is="emby-input" min="1" max="1440" required />
+                        <div class="fieldDescription">
+                            A session with no heartbeat for this long is closed by the scheduled task,
+                            and its cached pages are released.
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="verticalSection-extrabottompadding">
+                    <legend>Page streaming</legend>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="LargeBookThresholdMb">
+                            Disk cache threshold (MB)
+                        </label>
+                        <input id="LargeBookThresholdMb" name="LargeBookThresholdMb" type="number"
+                               is="emby-input" min="1" max="10000" required />
+                        <div class="fieldDescription">
+                            Books at or above this size cache their pages on disk instead of in memory.
+                            A 300-page scanned comic can exceed 900&nbsp;MB, so keep this modest.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="WarmUpInitialPages">
+                            Pages to warm up at session start
+                        </label>
+                        <input id="WarmUpInitialPages" name="WarmUpInitialPages" type="number"
+                               is="emby-input" min="1" max="200" required />
+                        <div class="fieldDescription">
+                            Pre-extracted in the background when a reading session starts, so the
+                            opening pages are served from cache.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="WarmUpPrefetchWindow">
+                            Prefetch window after a cache miss
+                        </label>
+                        <input id="WarmUpPrefetchWindow" name="WarmUpPrefetchWindow" type="number"
+                               is="emby-input" min="1" max="200" required />
+                        <div class="fieldDescription">
+                            Pages queued ahead of a miss so forward reading never hits two cold
+                            reads in a row. Keep this at or below the warm-up count.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="WarmUpChannelCapacity">
+                            Warm-up queue capacity
+                        </label>
+                        <input id="WarmUpChannelCapacity" name="WarmUpChannelCapacity" type="number"
+                               is="emby-input" min="1" max="1000" required />
+                        <div class="fieldDescription">
+                            Maximum queued warm-up jobs. Beyond this the oldest are dropped, which
+                            bounds memory when many sessions start at once.
+                            <strong>Applied on server restart.</strong>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block">
+                        <span>Save</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            // Read from the page element rather than a literal so the guid lives in
+            // exactly one place in this file.
+            var pluginId = document
+                .querySelector('#BookReaderConfigPage')
+                .getAttribute('data-pluginid');
+
+            var fields = [
+                'StaleSessionTimeoutMinutes',
+                'MaxPageSize',
+                'DefaultPageSize',
+                'LargeBookThresholdMb',
+                'WarmUpInitialPages',
+                'WarmUpPrefetchWindow',
+                'WarmUpChannelCapacity'
+            ];
+
+            function load(page) {
+                Dashboard.showLoadingMsg();
+
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#StaleSessionTimeoutMinutes').value =
+                        config.StaleSessionTimeoutMinutes;
+                    page.querySelector('#MaxPageSize').value = config.MaxPageSize;
+                    page.querySelector('#DefaultPageSize').value = config.DefaultPageSize;
+                    page.querySelector('#LargeBookThresholdMb').value = config.LargeBookThresholdMb;
+                    page.querySelector('#WarmUpInitialPages').value = config.WarmUpInitialPages;
+                    page.querySelector('#WarmUpPrefetchWindow').value = config.WarmUpPrefetchWindow;
+                    page.querySelector('#WarmUpChannelCapacity').value = config.WarmUpChannelCapacity;
+
+                    Dashboard.hideLoadingMsg();
+                });
+            }
+
+            function save(page) {
+                Dashboard.showLoadingMsg();
+
+                // Fetched fresh rather than mutating a cached copy, so a setting
+                // added by a newer plugin build is not dropped on save.
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    fields.forEach(function (field) {
+                        config[field] = parseInt(page.querySelector('#' + field).value, 10);
+                    });
+
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    });
+                });
+            }
+
+            document.querySelector('#BookReaderConfigPage')
+                .addEventListener('pageshow', function () {
+                    load(this);
+                });
+
+            document.querySelector('#BookReaderConfigForm')
+                .addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    save(document.querySelector('#BookReaderConfigPage'));
+                    return false;
+                });
+        })();
+    </script>
+</div>
+</body>
+</html>

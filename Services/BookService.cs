@@ -15,18 +15,29 @@ namespace JellyfinBookReader.Services;
 public class BookService
 {
     private readonly ILibraryManager _libraryManager;
+    private readonly IUserManager _userManager;
     private readonly ILogger<BookService> _logger;
 
-    public BookService(ILibraryManager libraryManager, ILogger<BookService> logger)
+    public BookService(
+        ILibraryManager libraryManager,
+        IUserManager userManager,
+        ILogger<BookService> logger)
     {
         _libraryManager = libraryManager;
+        _userManager = userManager;
         _logger = logger;
     }
 
     /// <summary>
-    /// Resolve a Jellyfin item by ID, returning it only if it's a valid book with a file on disk.
+    /// Resolve a Jellyfin item by ID, returning it only if it is a valid book with a
+    /// file on disk <em>and</em> the given user is permitted to see it.
     /// </summary>
-    public BaseItem? GetBookItem(Guid itemId)
+    /// <remarks>
+    /// The <paramref name="userId"/> parameter is mandatory by design: every by-ID
+    /// lookup must be permission-checked, so there is deliberately no overload that
+    /// skips the check.
+    /// </remarks>
+    public BaseItem? GetBookItem(Guid itemId, Guid userId)
     {
         // Primary lookup — fast in-memory path.
         var item = _libraryManager.GetItemById(itemId);
@@ -40,12 +51,14 @@ public class BookService
             _logger.LogDebug(
                 "GetItemById returned null for {Id} — trying query fallback", itemId);
 
-            item = _libraryManager.GetItemsResult(new InternalItemsQuery
+            var matches = _libraryManager.GetItemsResult(new InternalItemsQuery
             {
                 ItemIds = new[] { itemId },
                 IsVirtualItem = false,
                 Recursive = true,
-            }).Items.FirstOrDefault();
+            }).Items;
+
+            item = matches.Count > 0 ? matches[0] : null;
         }
 
         if (item == null)
@@ -72,6 +85,25 @@ public class BookService
             return null;
         }
 
+        // Library permission check. IsVisibleStandalone covers both parental rating
+        // and whether the item's library is among the user's enabled media folders,
+        // which is what makes direct-by-ID access safe.
+        var user = _userManager.GetUserById(userId);
+        if (user == null)
+        {
+            _logger.LogDebug("Unknown user {UserId} requesting item {Id}", userId, itemId);
+            return null;
+        }
+
+        if (!item.IsVisibleStandalone(user))
+        {
+            // Deliberately indistinguishable from "not found" to callers so that
+            // item IDs in libraries the user cannot see are not enumerable.
+            _logger.LogWarning(
+                "User {UserId} denied access to item {Id} (library permissions)", userId, itemId);
+            return null;
+        }
+
         return item;
     }
 
@@ -81,14 +113,15 @@ public class BookService
     /// </summary>
     public PagedResult<BookDto> QueryBooks(
         BookQueryParams query,
+        Guid userId,
         Func<Guid, ProgressDto?> progressLookup,
         int defaultPageSize,
         int maxPageSize)
     {
-        var allBooks = GetAllBooks();
+        var allBooks = GetAllBooks(userId);
         IEnumerable<BaseItem> filtered = allBooks;
 
-        //  Filters 
+        // Filters
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -116,7 +149,7 @@ public class BookService
         {
             var fmt = query.Format.Trim().TrimStart('.');
             filtered = filtered.Where(b =>
-                Path.GetExtension(b.Path ?? "").TrimStart('.')
+                Path.GetExtension(b.Path ?? string.Empty).TrimStart('.')
                     .Equals(fmt, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -131,6 +164,7 @@ public class BookService
                     if (parent.Id == libId) return true;
                     parent = parent.GetParent();
                 }
+
                 return false;
             });
         }
@@ -159,15 +193,15 @@ public class BookService
         var materialized = filtered.ToList();
         var totalCount = materialized.Count;
 
-        //  Sort 
+        // Sort
 
         var desc = query.SortOrder.Equals("desc", StringComparison.OrdinalIgnoreCase);
 
         materialized = (query.Sort?.ToLowerInvariant() switch
         {
             "author" => desc
-                ? materialized.OrderByDescending(b => GetAuthorNames(b).FirstOrDefault() ?? "")
-                : materialized.OrderBy(b => GetAuthorNames(b).FirstOrDefault() ?? ""),
+                ? materialized.OrderByDescending(b => GetAuthorNames(b).FirstOrDefault() ?? string.Empty)
+                : materialized.OrderBy(b => GetAuthorNames(b).FirstOrDefault() ?? string.Empty),
             "dateadded" => desc
                 ? materialized.OrderByDescending(b => b.DateCreated)
                 : materialized.OrderBy(b => b.DateCreated),
@@ -179,11 +213,11 @@ public class BookService
                 : materialized.OrderBy(b => progressLookup(b.Id) == null ? double.MaxValue
                              : progressLookup(b.Id)!.Percentage),
             _ => desc // default: title
-                ? materialized.OrderByDescending(b => b.SortName ?? b.Name ?? "")
-                : materialized.OrderBy(b => b.SortName ?? b.Name ?? ""),
+                ? materialized.OrderByDescending(b => b.SortName ?? b.Name ?? string.Empty)
+                : materialized.OrderBy(b => b.SortName ?? b.Name ?? string.Empty),
         }).ToList();
 
-        //  Paginate 
+        // Paginate
 
         var limit = Math.Clamp(query.Limit ?? defaultPageSize, 1, maxPageSize);
         var offset = Math.Max(query.Offset, 0);
@@ -204,61 +238,78 @@ public class BookService
     }
 
     /// <summary>
-    /// Get all book items in the library.
+    /// Get all book items visible to the given user.
     /// </summary>
-    public BaseItem[] GetAllBooks()
+    public BaseItem[] GetAllBooks(Guid userId)
     {
-        // Jellyfin 10.11 indexes books under different BaseItemKind values depending on
-        // how the file was scanned. Try each type that could contain book files.
-        var typesToTry = new[]
+        var user = _userManager.GetUserById(userId);
+        if (user == null)
         {
-            new[] { BaseItemKind.Book },
-            new[] { BaseItemKind.Video },
-        };
+            _logger.LogDebug("Unknown user {UserId} listing books", userId);
+            return Array.Empty<BaseItem>();
+        }
 
-        foreach (var types in typesToTry)
+        // Jellyfin indexes a book file under Book or Video depending on which
+        // library type scanned it, and a mixed library contains both. The kinds are
+        // queried separately so that one unreadable kind cannot take the other down
+        // with it, but the results are unioned: returning only the first kind that
+        // matched anything made half of a mixed library invisible, with no error
+        // logged anywhere to explain the missing titles.
+        var kinds = new[] { BaseItemKind.Book, BaseItemKind.Video };
+
+        var books = new List<BaseItem>();
+        var seen = new HashSet<Guid>();
+
+        foreach (var kind in kinds)
         {
             try
             {
-                var query = new InternalItemsQuery
+                var query = new InternalItemsQuery(user)
                 {
-                    IncludeItemTypes = types,
+                    IncludeItemTypes = new[] { kind },
                     IsVirtualItem = false,
                     Recursive = true,
                 };
 
-                var results = _libraryManager.GetItemsResult(query).Items
-                    .Where(i => !string.IsNullOrEmpty(i.Path)
-                             && File.Exists(i.Path)
-                             && MimeTypeHelper.IsSupportedBookFormat(i.Path))
-                    .ToArray();
+                foreach (var item in _libraryManager.GetItemsResult(query).Items)
+                {
+                    // The format filter is what makes including Video safe — without
+                    // it this would start listing the user's films.
+                    if (string.IsNullOrEmpty(item.Path)
+                        || !File.Exists(item.Path)
+                        || !MimeTypeHelper.IsSupportedBookFormat(item.Path))
+                        continue;
 
-                if (results.Length > 0)
-                    return results;
+                    // An item matching both kinds would otherwise be counted twice
+                    // and inflate every aggregate built on top of this.
+                    if (seen.Add(item.Id))
+                        books.Add(item);
+                }
             }
-            catch (InvalidOperationException ex) when (ex.Message.Contains("deserialize"))
+            catch (InvalidOperationException ex)
+                when (ex.Message.Contains("deserialize", StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogWarning(
-                    "Jellyfin DB has items that cannot be deserialized (type={Types}). " +
+                    "Jellyfin DB has items that cannot be deserialized (type={Type}). " +
                     "Run a library rescan from the Jellyfin dashboard to fix. Error: {Message}",
-                    string.Join(",", types.Select(t => t.ToString())), ex.Message);
+                    kind,
+                    ex.Message);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to query books with types {Types}",
-                    string.Join(",", types.Select(t => t.ToString())));
+                _logger.LogWarning(ex, "Failed to query books with type {Type}", kind);
             }
         }
 
-        return Array.Empty<BaseItem>();
+        return books.ToArray();
     }
 
     /// <summary>
-    /// Get all unique authors with book counts.
+    /// Get all unique authors with book counts, scoped to what the user can see.
     /// </summary>
-    public List<AuthorDto> GetAllAuthors()
+    public List<AuthorDto> GetAllAuthors(Guid userId)
     {
-        return GetAllBooks()
+        return GetAllBooks(userId)
             .SelectMany(b => GetAuthorNames(b))
             .Where(a => !string.IsNullOrWhiteSpace(a))
             .GroupBy(a => a, StringComparer.OrdinalIgnoreCase)
@@ -268,11 +319,11 @@ public class BookService
     }
 
     /// <summary>
-    /// Get collection-level statistics.
+    /// Get collection-level statistics, scoped to what the user can see.
     /// </summary>
-    public CollectionStatsDto GetCollectionStats(Func<Guid, ProgressDto?> progressLookup)
+    public CollectionStatsDto GetCollectionStats(Guid userId, Func<Guid, ProgressDto?> progressLookup)
     {
-        var books = GetAllBooks();
+        var books = GetAllBooks(userId);
         var authors = books
             .SelectMany(b => GetAuthorNames(b))
             .Where(a => !string.IsNullOrWhiteSpace(a))
@@ -280,7 +331,7 @@ public class BookService
             .Count();
 
         var formatBreakdown = books
-            .GroupBy(b => Path.GetExtension(b.Path ?? "").TrimStart('.').ToLowerInvariant())
+            .GroupBy(b => Path.GetExtension(b.Path ?? string.Empty).TrimStart('.').ToLowerInvariant())
             .Where(g => !string.IsNullOrEmpty(g.Key))
             .ToDictionary(g => g.Key, g => g.Count());
 

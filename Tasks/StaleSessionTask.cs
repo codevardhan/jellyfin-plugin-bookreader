@@ -11,11 +11,16 @@ namespace JellyfinBookReader.Tasks;
 public class StaleSessionTask : IScheduledTask
 {
     private readonly SessionService _sessionService;
+    private readonly BookPageCache _pageCache;
     private readonly ILogger<StaleSessionTask> _logger;
 
-    public StaleSessionTask(SessionService sessionService, ILogger<StaleSessionTask> logger)
+    public StaleSessionTask(
+        SessionService sessionService,
+        BookPageCache pageCache,
+        ILogger<StaleSessionTask> logger)
     {
         _sessionService = sessionService;
+        _pageCache = pageCache;
         _logger = logger;
     }
 
@@ -34,9 +39,18 @@ public class StaleSessionTask : IScheduledTask
 
         _logger.LogDebug("Running stale session cleanup with {Timeout} minute timeout.", timeout);
 
-        var closed = _sessionService.CloseStaleSessionsGlobal(timeout);
+        var sweep = _sessionService.CloseStaleSessionsGlobal(timeout);
 
-        _logger.LogInformation("Stale session cleanup complete. Closed {Count} sessions.", closed);
+        // Clients that close without calling /sessions/end leave their page cache
+        // behind. The startup purge only catches these on restart, so reap them here
+        // too — but only for books with no remaining open session.
+        foreach (var bookId in sweep.IdleBookIds)
+            _pageCache.Evict(bookId);
+
+        _logger.LogInformation(
+            "Stale session cleanup complete. Closed {Count} sessions, evicted {Evicted} page caches.",
+            sweep.ClosedCount,
+            sweep.IdleBookIds.Count);
         progress.Report(100);
 
         return Task.CompletedTask;

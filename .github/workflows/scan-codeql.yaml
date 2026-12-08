@@ -1,0 +1,26 @@
+name: "🔎 CodeQL"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # Advisories land against dependencies long after the last commit, so a
+    # push-only scan goes stale whenever development pauses.
+    - cron: "30 5 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/scan-codeql.yaml@master
+    with:
+      # The reusable workflow guards on this so forks do not burn their own
+      # code-scanning quota running an upstream scan.
+      repository-name: codevardhan/jellyfin-plugin-bookreader
+      dotnet-version: "10.0.x"

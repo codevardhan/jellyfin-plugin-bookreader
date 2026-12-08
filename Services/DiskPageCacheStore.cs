@@ -22,9 +22,27 @@ public sealed class DiskPageCacheStore : IPageCacheStore
 
     public DiskPageCacheStore(Guid bookId)
     {
-        _dir = Path.Combine(
-            Path.GetTempPath(), "jellyfin-bookreader", bookId.ToString("N"));
+        _dir = Path.Combine(CacheRoot, bookId.ToString("N"));
         Directory.CreateDirectory(_dir);
+    }
+
+    /// <summary>
+    /// Root directory holding every book's page cache.
+    /// </summary>
+    public static string CacheRoot { get; } =
+        Path.Combine(Path.GetTempPath(), "jellyfin-bookreader");
+
+    /// <summary>
+    /// Deletes the entire cache root. Intended to run once at plugin startup:
+    /// cache directories are only evicted on an explicit session end, so a crash,
+    /// restart, or a client that simply closes leaks its directory forever.
+    /// Nothing in the cache survives a restart usefully — the in-process store
+    /// registry that knows which pages exist is gone — so a full purge is safe.
+    /// </summary>
+    public static void PurgeCacheRoot()
+    {
+        if (Directory.Exists(CacheRoot))
+            Directory.Delete(CacheRoot, recursive: true);
     }
 
     // Zero-padded so directory listings sort correctly (00000.jpg, 00001.jpg, ...).
@@ -78,6 +96,7 @@ public sealed class DiskPageCacheStore : IPageCacheStore
         {
             if (File.Exists(PagePath(page, ext))) return true;
         }
+
         return false;
     }
 

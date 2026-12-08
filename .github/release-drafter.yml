@@ -1,0 +1,43 @@
+name-template: "v$NEXT_MAJOR_VERSION"
+tag-template: "v$NEXT_MAJOR_VERSION"
+
+# The version is a monotonic integer that changelog.yaml expands to <n>.0.0.0, so
+# every merged PR must carry a label that resolves to a major bump.
+version-resolver:
+  default: major
+
+categories:
+  - title: "💥 Breaking Changes"
+    labels:
+      - breaking
+  - title: "🔒 Security"
+    labels:
+      - security
+  - title: "✨ Features"
+    labels:
+      - feature
+      - enhancement
+  - title: "🐛 Bug Fixes"
+    labels:
+      - bug
+      - fix
+  - title: "📦 Dependencies"
+    labels:
+      - dependencies
+  - title: "🧰 Maintenance"
+    labels:
+      - chore
+      - refactor
+      - test
+      - ci
+      - documentation
+
+exclude-labels:
+  - skip-changelog
+  - release-prep
+
+change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+no-changes-template: "- No changes"
+
+template: |
+  $CHANGES

@@ -25,5 +25,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public override Guid Id => new("a1b2c3d4-e5f6-7890-abcd-ef1234567890");
 
-    public IEnumerable<PluginPageInfo> GetPages() => Array.Empty<PluginPageInfo>();
+    public IEnumerable<PluginPageInfo> GetPages() =>
+        new[]
+        {
+            new PluginPageInfo
+            {
+                // Keyed by Jellyfin for the Dashboard route; renaming it orphans
+                // any bookmarked settings URL.
+                Name = "BookReader",
+                EmbeddedResourcePath = $"{GetType().Namespace}.Configuration.configPage.html",
+            },
+        };
 }

@@ -1,0 +1,21 @@
+name: "🏗️ Build Plugin"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # jprm reads the root build.yaml, so the zip and the generated meta.json cannot
+    # disagree the way a hand-rolled `zip` step let them.
+    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/build.yaml@master
+    with:
+      dotnet-version: "10.0.x"
+      dotnet-target: "net10.0"

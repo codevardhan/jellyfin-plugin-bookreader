@@ -33,6 +33,7 @@ public static class BookMapper
                 libraryId = ancestor.Id;
                 break;
             }
+
             ancestor = next;
         }
 

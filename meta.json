@@ -1,16 +1,26 @@
 {
   "category": "General",
-  "changelog": "Client data sync for quotes, bookmarks and annotations",
+  "changelog": "Jellyfin 12.x support (.NET 10); security fixes for admin check and library permissions",
   "description": "REST API for book reading apps — browse library, stream pages, sync reading progress.",
   "guid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "name": "Book Reader",
   "overview": "Book reading API for Jellyfin",
   "owner": "codevardhan",
-  "targetAbi": "10.11.0.0",
-  "timestamp": "2026-04-05T00:00:00.0000000Z",
-  "version": "1.2.0.2",
+  "targetAbi": "12.0.0.0",
+  "timestamp": "2026-11-20T00:00:00.0000000Z",
+  "version": "2.0.0.0",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "",
-  "assemblies": ["JellyfinBookReader.dll", "SharpCompress.dll"]
+  "assemblies": [
+    "JellyfinBookReader.dll",
+    "SharpCompress.dll",
+    "UglyToad.PdfPig.dll",
+    "UglyToad.PdfPig.Core.dll",
+    "UglyToad.PdfPig.Fonts.dll",
+    "UglyToad.PdfPig.Tokenization.dll",
+    "UglyToad.PdfPig.Tokens.dll",
+    "UglyToad.PdfPig.DocumentLayoutAnalysis.dll",
+    "UglyToad.PdfPig.Package.dll"
+  ]
 }

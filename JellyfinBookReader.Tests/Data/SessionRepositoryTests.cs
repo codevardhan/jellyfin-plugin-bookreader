@@ -156,7 +156,7 @@ public class SessionRepositoryTests : IDisposable
         cmd.ExecuteNonQuery();
 
         var closed = _repo.CloseStaleSessionsGlobal(timeoutMinutes: 30);
-        Assert.Equal(1, closed);
+        Assert.Equal(1, closed.ClosedCount);
 
         Assert.False(_repo.Heartbeat(sessionId));
     }
@@ -167,7 +167,7 @@ public class SessionRepositoryTests : IDisposable
         var (sessionId, _) = _repo.StartSession(User1, Book1);
 
         var closed = _repo.CloseStaleSessionsGlobal(timeoutMinutes: 30);
-        Assert.Equal(0, closed);
+        Assert.Equal(0, closed.ClosedCount);
 
         Assert.True(_repo.Heartbeat(sessionId));
     }
@@ -259,10 +259,55 @@ public class SessionRepositoryTests : IDisposable
         cmd.ExecuteNonQuery();
 
         var closed = _repo.CloseStaleSessionsGlobal(timeoutMinutes: 30);
-        Assert.Equal(2, closed);
+        Assert.Equal(2, closed.ClosedCount);
 
         Assert.False(_repo.Heartbeat(s1));
         Assert.False(_repo.Heartbeat(s2));
+    }
+
+    //  Idle-book reporting (drives page cache eviction)
+
+    [Fact]
+    public void CloseStaleSessionsGlobal_ReportsBooksLeftWithNoOpenSession()
+    {
+        _repo.StartSession(User1, Book1);
+        Backdate();
+
+        var result = _repo.CloseStaleSessionsGlobal(timeoutMinutes: 30);
+
+        Assert.Equal(new[] { Book1 }, result.IdleBookIds);
+    }
+
+    [Fact]
+    public void CloseStaleSessionsGlobal_DoesNotReportBookWithAnotherLiveSession()
+    {
+        // User1's session goes stale, but User2 is still actively reading the same
+        // book — evicting its page cache would hurt a live reader.
+        _repo.StartSession(User1, Book1);
+        Backdate();
+        _repo.StartSession(Guid.NewGuid(), Book1);
+
+        var result = _repo.CloseStaleSessionsGlobal(timeoutMinutes: 30);
+
+        Assert.Equal(1, result.ClosedCount);
+        Assert.Empty(result.IdleBookIds);
+    }
+
+    [Fact]
+    public void CloseStaleSessionsGlobal_ReportsNothing_WhenNoSessionsAreStale()
+    {
+        _repo.StartSession(User1, Book1);
+
+        Assert.Empty(_repo.CloseStaleSessionsGlobal(timeoutMinutes: 30).IdleBookIds);
+    }
+
+    private void Backdate()
+    {
+        using var conn = _fixture.GetConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE ReadingSessions SET LastHeartbeatAt = @old, StartedAt = @old";
+        cmd.Parameters.AddWithValue("@old", DateTime.UtcNow.AddHours(-2).ToString("o"));
+        cmd.ExecuteNonQuery();
     }
 
     public void Dispose()

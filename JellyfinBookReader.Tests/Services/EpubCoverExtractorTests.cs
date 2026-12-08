@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.IO.Compression;
-using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using JellyfinBookReader.Services;
@@ -11,34 +10,27 @@ using Xunit;
 namespace JellyfinBookReader.Tests.Services;
 
 /// <summary>
-/// Tests for CoverService EPUB cover extraction.
-/// Uses reflection to call the private ExtractEpubCoverAsync method directly,
-/// since BaseItem cannot be easily mocked in unit tests.
+/// Tests for EPUB cover extraction.
+///
+/// These previously reached into a private method on CoverService by reflection.
+/// Now that the logic lives behind <see cref="ICoverExtractor"/> they call the real
+/// entry point, so a change to the signature breaks the build instead of failing at
+/// runtime on a null MethodInfo.
 /// </summary>
-public class CoverServiceTests : IDisposable
+public class EpubCoverExtractorTests : IDisposable
 {
-    private readonly CoverService _service;
-    private readonly MethodInfo _extractMethod;
+    private readonly EpubCoverExtractor _extractor;
     private readonly string _tempDir;
 
-    public CoverServiceTests()
+    public EpubCoverExtractorTests()
     {
-        _service = new CoverService(NullLogger<CoverService>.Instance);
+        _extractor = new EpubCoverExtractor(NullLogger<EpubCoverExtractor>.Instance);
         _tempDir = Path.Combine(Path.GetTempPath(), $"jf_cover_test_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
-
-        _extractMethod = typeof(CoverService).GetMethod(
-            "ExtractEpubCoverAsync",
-            BindingFlags.NonPublic | BindingFlags.Instance)!;
-        Assert.NotNull(_extractMethod);
     }
 
-    private async Task<(Stream? Stream, string? ContentType)> ExtractEpubCover(string epubPath)
-    {
-        var task = (Task<(Stream? Stream, string? ContentType)>)_extractMethod.Invoke(
-            _service, new object[] { epubPath })!;
-        return await task;
-    }
+    private Task<(Stream? Stream, string? ContentType)> ExtractEpubCover(string epubPath) =>
+        _extractor.ExtractAsync(epubPath);
 
     //  Strategy 1: <meta name="cover" content="id"/> 
 

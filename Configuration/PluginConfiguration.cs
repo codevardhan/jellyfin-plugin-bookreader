@@ -4,7 +4,7 @@ namespace JellyfinBookReader.Configuration;
 
 public class PluginConfiguration : BasePluginConfiguration
 {
-    //  Existing settings 
+    // Existing settings
 
     /// <summary>Minutes before an open reading session is considered stale and auto-closed.</summary>
     public int StaleSessionTimeoutMinutes { get; set; } = 30;
@@ -15,7 +15,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Default number of books returned per page.</summary>
     public int DefaultPageSize { get; set; } = 20;
 
-    //  Streaming / cache settings 
+    // Streaming / cache settings
 
     /// <summary>
     /// Books whose file size is at or above this threshold use the disk-backed

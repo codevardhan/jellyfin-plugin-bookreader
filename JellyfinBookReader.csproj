@@ -1,22 +1,99 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>JellyfinBookReader</RootNamespace>
     <AssemblyName>JellyfinBookReader</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <DefaultItemExcludes>$(DefaultItemExcludes);JellyfinBookReader.Tests/**</DefaultItemExcludes>
-    <Version>1.2.0.1</Version>
-    <AssemblyVersion>1.2.0.1</AssemblyVersion>
-    <FileVersion>1.2.0.1</FileVersion>
+
+    <!--
+      A library project does not copy package assemblies to its output by default,
+      only the ones it was compiled against. jprm zips whatever is in the output
+      directory, so without this the shipped dependencies are declared in
+      build.yaml and then silently absent from the plugin zip — which is why CBR
+      support only ever worked by accident, binding to the server's own copy.
+
+      Server-provided packages carry ExcludeAssets=runtime and so stay out of the
+      output regardless; only genuinely-shipped packages land here.
+    -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+
+    <AnalysisMode>AllEnabledByDefault</AnalysisMode>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!--
+      SA0001 asks for GenerateDocumentationFile, which is deliberately off.
+      Jellyfin's Swagger generator only scans AppContext.BaseDirectory for *.xml
+      (ApiServiceCollectionExtensions.AddJellyfinApi), and a plugin lives in
+      config/plugins/, so the generated file would never be read by anything —
+      its only effect would be to demand XML prose on ~220 DTO properties.
+
+      Suppressed here rather than in .editorconfig because SA0001 is reported
+      against the project, not a file, so file-scoped severities never match it.
+    -->
+    <NoWarn>$(NoWarn);SA0001</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Served to the Dashboard by Jellyfin via IHasWebPages. HTML is not embedded by
+    default, and a missing resource renders as a blank settings panel rather than
+    an error, so this item is what makes the config page exist at all.
+  -->
   <ItemGroup>
-    <PackageReference Include="Jellyfin.Controller" Version="10.11.6" Private="false" />
-    <PackageReference Include="Jellyfin.Model" Version="10.11.6" Private="false" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.*" Private="false" />
-    <PackageReference Include="SharpCompress" Version="0.38.0" />
+    <EmbeddedResource Include="Configuration\configPage.html" />
+  </ItemGroup>
+
+  <!--
+    Jellyfin assemblies are provided by the server at runtime.
+    Compiled against the 12.0 floor so the plugin cannot accidentally depend on
+    an API introduced after the targetAbi declared in build.yaml (12.0.0.0).
+  -->
+  <ItemGroup>
+    <PackageReference Include="Jellyfin.Controller" Version="12.0.*">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <PackageReference Include="Jellyfin.Model" Version="12.0.*">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!--
+    Also server-provided. Jellyfin 12.0 ships Microsoft.Data.Sqlite 10.0.11 and
+    12.4 ships 10.0.14, so compiling against the floor forward-binds safely.
+    Do NOT let a bot bump this: a plugin compiled against a newer Microsoft.*
+    than the host server ships will fail to load.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!--
+    The analyzer set every official Jellyfin plugin uses. PrivateAssets="All" keeps
+    them out of the dependency graph, so they are build-time only and never shipped.
+    Severities come from .editorconfig, copied from the official plugin template.
+  -->
+  <ItemGroup>
+    <PackageReference Include="SerilogAnalyzer" Version="0.15.0" PrivateAssets="All" />
+    <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556" PrivateAssets="All" />
+    <PackageReference Include="SmartAnalyzers.MultithreadingAnalyzer" Version="1.1.31" PrivateAssets="All" />
+  </ItemGroup>
+
+  <!--
+    Shipped with the plugin (see artifacts in build.yaml).
+
+    PdfPig is pure managed and, on net9.0+, has no NuGet dependencies at all. It is
+    used to pull the images already embedded in a PDF page; it does not rasterise,
+    so text/vector PDFs stay download-only. That is a deliberate trade: rendering
+    would mean shipping per-architecture PDFium binaries, which would break on any
+    Jellyfin host whose RID we failed to include.
+  -->
+  <ItemGroup>
+    <PackageReference Include="SharpCompress" Version="0.50.4" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 
 </Project>

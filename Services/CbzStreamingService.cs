@@ -29,10 +29,10 @@ public class CbzStreamingService : IBookStreamingService
     public bool CanStream(string filePath) =>
         Path.GetExtension(filePath).Equals(".cbz", StringComparison.OrdinalIgnoreCase);
 
-    public Task<int> GetPageCountAsync(string filePath, CancellationToken ct = default)
+    public async Task<int> GetPageCountAsync(string filePath, CancellationToken ct = default)
     {
-        using var zip = ZipFile.OpenRead(filePath);
-        return Task.FromResult(GetSortedImageEntries(zip).Count);
+        using var zip = await ZipFile.OpenReadAsync(filePath, ct).ConfigureAwait(false);
+        return GetSortedImageEntries(zip).Count;
     }
 
     public async Task<(Stream? Stream, string? ContentType)> GetPageAsync(
@@ -40,7 +40,7 @@ public class CbzStreamingService : IBookStreamingService
     {
         try
         {
-            using var zip = ZipFile.OpenRead(filePath);
+            using var zip = await ZipFile.OpenReadAsync(filePath, ct).ConfigureAwait(false);
             var entries = GetSortedImageEntries(zip);
 
             if (pageIndex < 0 || pageIndex >= entries.Count)
@@ -49,7 +49,7 @@ public class CbzStreamingService : IBookStreamingService
             var entry = entries[pageIndex];
             var ms = new MemoryStream((int)entry.Length);
 
-            using (var entryStream = entry.Open())
+            using (var entryStream = await entry.OpenAsync(ct).ConfigureAwait(false))
                 await entryStream.CopyToAsync(ms, ct).ConfigureAwait(false);
 
             ms.Position = 0;

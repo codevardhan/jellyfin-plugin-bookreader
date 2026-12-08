@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using MediaBrowser.Common.Configuration;
 using Microsoft.Data.Sqlite;
@@ -8,11 +10,11 @@ namespace JellyfinBookReader.Data;
 
 public class BookReaderDbContext
 {
-    private readonly string _connectionString;
-    private readonly ILogger<BookReaderDbContext> _logger;
-
     // Bump this when the schema changes. MigrateDatabase() handles upgrades.
     private const int CurrentSchemaVersion = 3;
+
+    private readonly string _connectionString;
+    private readonly ILogger<BookReaderDbContext> _logger;
 
     public BookReaderDbContext(IApplicationPaths appPaths, ILogger<BookReaderDbContext> logger)
     {
@@ -121,13 +123,19 @@ public class BookReaderDbContext
     /// <summary>
     /// Run incremental migrations based on a user_version pragma.
     /// </summary>
+    [SuppressMessage(
+        "Security",
+        "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "Interpolates CurrentSchemaVersion, a private const int. PRAGMA " +
+                        "statements cannot take parameters in SQLite, so there is no " +
+                        "parameterized form of this to prefer.")]
     private void MigrateDatabase(SqliteConnection conn)
     {
         int version;
         using (var vCmd = conn.CreateCommand())
         {
             vCmd.CommandText = "PRAGMA user_version;";
-            version = Convert.ToInt32(vCmd.ExecuteScalar());
+            version = Convert.ToInt32(vCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
 
         if (version < 2)
@@ -152,6 +160,12 @@ public class BookReaderDbContext
     /// SQLite doesn't support DROP COLUMN on older versions, so we add
     /// the new columns and leave CurrentChapter as a dead column.
     /// </summary>
+    [SuppressMessage(
+        "Security",
+        "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "AddColumnIfMissing is a local function called only with literal " +
+                        "column names and types from this method. SQL cannot parameterize " +
+                        "identifiers, so ALTER TABLE has no parameterized form.")]
     private void MigrateV1ToV2(SqliteConnection conn)
     {
         _logger.LogInformation("Migrating BookReader DB from v1 to v2 (unified progress model)...");

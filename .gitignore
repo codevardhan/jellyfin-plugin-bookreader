@@ -10,6 +10,8 @@ dist/
 
 ## Build outputs
 jellyfin-book-reader.zip
+Plugin.zip
+artifacts/
 *.nupkg
 
 ## IDE

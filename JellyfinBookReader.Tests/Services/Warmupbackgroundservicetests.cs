@@ -75,9 +75,16 @@ public class WarmUpBackgroundServiceTests : IDisposable
     {
         timeout ??= TimeSpan.FromSeconds(5);
         using var cts = new CancellationTokenSource(timeout.Value);
-        var startTask = service.StartAsync(cts.Token);
+
+        await service.StartAsync(cts.Token);
         channel.Writer.TryComplete(); // signal no more items
-        await startTask;
+
+        // StartAsync returns as soon as ExecuteAsync hits its first await, so it says
+        // nothing about whether the queue has drained. ExecuteTask is the actual loop;
+        // completing the channel above makes it finish.
+        if (service.ExecuteTask != null)
+            await service.ExecuteTask;
+
         try { await service.StopAsync(CancellationToken.None); } catch { }
     }
 

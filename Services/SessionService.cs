@@ -51,7 +51,7 @@ public class SessionService
     public SessionRow? GetClosedSession(string sessionId) =>
         _repo.GetSessionById(sessionId);
 
-    public int CloseStaleSessionsGlobal(int timeoutMinutes) =>
+    public StaleSweepResult CloseStaleSessionsGlobal(int timeoutMinutes) =>
         _repo.CloseStaleSessionsGlobal(timeoutMinutes);
 
     public ReadingStatsDto GetStats(Guid userId)

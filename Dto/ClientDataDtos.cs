@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace JellyfinBookReader.Dto;
@@ -35,6 +36,7 @@ public class ClientDataUpdateDto
     /// The full client data blob. Must be valid JSON but the server does not
     /// validate the internal structure — that is the client's responsibility.
     /// </summary>
+    [MaxLength(PayloadLimits.ClientDataMaxChars)]
     [JsonPropertyName("data")]
     public string Data { get; set; } = "{}";
 
@@ -49,7 +51,7 @@ public class ClientDataUpdateDto
     public DateTime? UpdatedAt { get; set; }
 }
 
-//  Batch variants 
+// Batch variants
 
 /// <summary>
 /// Request body for PUT /api/BookReader/client-data/batch.
@@ -57,6 +59,7 @@ public class ClientDataUpdateDto
 /// </summary>
 public class BatchClientDataRequest
 {
+    [MaxLength(PayloadLimits.BatchMaxItems)]
     [JsonPropertyName("updates")]
     public List<BatchClientDataItem> Updates { get; set; } = new();
 }
@@ -66,6 +69,7 @@ public class BatchClientDataItem
     [JsonPropertyName("bookId")]
     public Guid BookId { get; set; }
 
+    [MaxLength(PayloadLimits.ClientDataMaxChars)]
     [JsonPropertyName("data")]
     public string Data { get; set; } = "{}";
 

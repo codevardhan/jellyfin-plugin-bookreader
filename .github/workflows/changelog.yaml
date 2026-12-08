@@ -1,0 +1,25 @@
+name: "📝 Release Prep"
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  changelog:
+    # Drafts the next release from merged-PR labels and opens a prep PR that bumps
+    # build.yaml and Directory.Build.props. Crucially it also refreshes targetAbi
+    # from the live OpenAPI spec, which is what stops the ABI going stale again —
+    # the exact failure that made 1.2.0.1 install but not load on Jellyfin 12.x.
+    #
+    # Note the versioning convention this brings: the draft tag is a monotonic
+    # integer (v3, v4, ...) which the workflow expands to <n>.0.0.0.
+    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/changelog.yaml@master
+    with:
+      repository-name: codevardhan/jellyfin-plugin-bookreader
+    secrets:
+      token: ${{ secrets.GITHUB_TOKEN }}

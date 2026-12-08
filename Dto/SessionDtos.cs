@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace JellyfinBookReader.Dto;
 
-//  Requests 
+// Requests
 
 public class StartSessionRequest
 {
@@ -30,7 +30,7 @@ public class EndSessionRequest
     public double? PercentageAdvanced { get; set; }
 }
 
-//  Responses 
+// Responses
 
 public class StartSessionResponse
 {

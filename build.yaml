@@ -1,9 +1,9 @@
 ---
 name: "Book Reader"
 guid: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-version: "1.2.0.1"
-targetAbi: "10.11.0.0"
-framework: "net9.0"
+version: "2.0.0.0"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
 owner: "codevardhan"
 overview: "REST API for book reading apps — browse, download, and sync progress"
 description: >
@@ -15,11 +15,24 @@ description: >
 category: "General"
 artifacts:
   - "JellyfinBookReader.dll"
-  - "Microsoft.Data.Sqlite.dll"
-  - "SQLitePCLRaw.batteries_v2.dll"
-  - "SQLitePCLRaw.core.dll"
-  - "SQLitePCLRaw.provider.e_sqlite3.dll"
+  - "SharpCompress.dll"
+  - "UglyToad.PdfPig.dll"
+  - "UglyToad.PdfPig.Core.dll"
+  - "UglyToad.PdfPig.Fonts.dll"
+  - "UglyToad.PdfPig.Tokenization.dll"
+  - "UglyToad.PdfPig.Tokens.dll"
+  - "UglyToad.PdfPig.DocumentLayoutAnalysis.dll"
+  - "UglyToad.PdfPig.Package.dll"
 changelog: |-
+  ## 2.0.0.0
+  - Jellyfin 12.x support (.NET 10). Requires Jellyfin 12.0 or newer; this
+    release will not load on 10.11.x — stay on 1.2.0.1 for those servers.
+  - Security: fixed an admin check that treated every authenticated user as an
+    administrator, allowing any user to read another user's reading statistics
+  - Security: book endpoints now enforce per-user library permissions
+  - Packaging: stopped shipping SQLite assemblies that were never loaded, and
+    now actually ship SharpCompress (previously declared but omitted)
+
   ## 1.2.0.1
   - Fix bug with SharpCompress
   ## 1.2.0.0

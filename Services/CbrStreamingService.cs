@@ -10,7 +10,6 @@ using SharpCompress.Readers;
 
 namespace JellyfinBookReader.Services;
 
-
 /// <summary>
 /// Streams pages from CBR (Comic Book RAR) files.
 /// Requires NuGet: SharpCompress
@@ -57,7 +56,7 @@ public class CbrStreamingService : IBookStreamingService
 
             // Sequential scan — stop as soon as we find the target entry.
             using var fileStream = File.OpenRead(filePath);
-            using var reader = ReaderFactory.Open(fileStream);
+            using var reader = ReaderFactory.OpenReader(fileStream);
 
             while (reader.MoveToNextEntry())
             {
@@ -96,7 +95,7 @@ public class CbrStreamingService : IBookStreamingService
         {
             var keys = new List<string>();
             using var stream = File.OpenRead(path);
-            using var reader = ReaderFactory.Open(stream);
+            using var reader = ReaderFactory.OpenReader(stream);
 
             while (reader.MoveToNextEntry())
             {

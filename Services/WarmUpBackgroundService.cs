@@ -40,11 +40,11 @@ public class WarmUpBackgroundService : BackgroundService
         _logger = logger;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var req in _channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        await foreach (var req in _channel.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
         {
-            await WarmUpAsync(req, ct).ConfigureAwait(false);
+            await WarmUpAsync(req, stoppingToken).ConfigureAwait(false);
         }
     }
 
@@ -84,9 +84,11 @@ public class WarmUpBackgroundService : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex,
+                _logger.LogWarning(
+                    ex,
                     "Warm-up failed for book {BookId} at page {Page} — aborting batch",
-                    req.BookId, i);
+                    req.BookId,
+                    i);
                 break;
             }
         }

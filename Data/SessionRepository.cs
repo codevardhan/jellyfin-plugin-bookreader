@@ -161,31 +161,64 @@ public class SessionRepository
 
     /// <summary>
     /// Close all stale sessions (open sessions with no heartbeat within the timeout).
-    /// Returns the number of sessions closed.
     /// </summary>
-    public int CloseStaleSessionsGlobal(int timeoutMinutes)
+    /// <returns>
+    /// The number of sessions closed, plus the books that are left with no open
+    /// session at all. Callers use the latter to release cached pages — a book with
+    /// another live session must be left alone or an active reader loses its cache.
+    /// </returns>
+    public StaleSweepResult CloseStaleSessionsGlobal(int timeoutMinutes)
     {
         using var conn = _db.GetConnection();
-        using var cmd = conn.CreateCommand();
 
         var cutoff = DateTime.UtcNow.AddMinutes(-timeoutMinutes).ToString("o");
 
-        cmd.CommandText = @"
-            UPDATE ReadingSessions
-            SET EndedAt         = LastHeartbeatAt,
-                DurationSeconds = CAST(
-                    (julianday(LastHeartbeatAt) - julianday(StartedAt)) * 86400 AS INTEGER
-                ),
-                IsOpen          = 0
-            WHERE IsOpen = 1 AND LastHeartbeatAt < @cutoff";
+        // Snapshot the affected books before the UPDATE flips IsOpen.
+        var candidates = new List<Guid>();
+        using (var selectCmd = conn.CreateCommand())
+        {
+            selectCmd.CommandText = @"
+                SELECT DISTINCT BookId FROM ReadingSessions
+                WHERE IsOpen = 1 AND LastHeartbeatAt < @cutoff";
+            selectCmd.Parameters.AddWithValue("@cutoff", cutoff);
 
-        cmd.Parameters.AddWithValue("@cutoff", cutoff);
+            using var reader = selectCmd.ExecuteReader();
+            while (reader.Read())
+                candidates.Add(Guid.Parse(reader.GetString(0)));
+        }
 
-        var closed = cmd.ExecuteNonQuery();
+        int closed;
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.CommandText = @"
+                UPDATE ReadingSessions
+                SET EndedAt         = LastHeartbeatAt,
+                    DurationSeconds = CAST(
+                        (julianday(LastHeartbeatAt) - julianday(StartedAt)) * 86400 AS INTEGER
+                    ),
+                    IsOpen          = 0
+                WHERE IsOpen = 1 AND LastHeartbeatAt < @cutoff";
+            updateCmd.Parameters.AddWithValue("@cutoff", cutoff);
+
+            closed = updateCmd.ExecuteNonQuery();
+        }
+
         if (closed > 0)
             _logger.LogInformation("Auto-closed {Count} stale reading sessions.", closed);
 
-        return closed;
+        var idle = new List<Guid>();
+        foreach (var bookId in candidates)
+        {
+            using var checkCmd = conn.CreateCommand();
+            checkCmd.CommandText =
+                "SELECT COUNT(*) FROM ReadingSessions WHERE BookId = @bookId AND IsOpen = 1";
+            checkCmd.Parameters.AddWithValue("@bookId", bookId.ToString());
+
+            if (Convert.ToInt32(checkCmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+                idle.Add(bookId);
+        }
+
+        return new StaleSweepResult(closed, idle);
     }
 
     /// <summary>
@@ -213,7 +246,7 @@ public class SessionRepository
         return sessions;
     }
 
-    //  Private helpers 
+    // Private helpers
 
     private static SessionRow ReadRow(SqliteDataReader reader) => new()
     {
@@ -248,13 +281,28 @@ public class SessionRepository
     }
 }
 
+/// <summary>
+/// Outcome of a stale-session sweep.
+/// </summary>
+/// <param name="ClosedCount">Number of sessions that were force-closed.</param>
+/// <param name="IdleBookIds">
+/// Books left with no open session by the sweep — safe to release cached pages for.
+/// </param>
+public record StaleSweepResult(int ClosedCount, IReadOnlyList<Guid> IdleBookIds);
+
 public class SessionRow
 {
     public string Id { get; set; } = string.Empty;
+
     public Guid BookId { get; set; }
+
     public DateTime StartedAt { get; set; }
+
     public DateTime? EndedAt { get; set; }
+
     public int DurationSeconds { get; set; }
+
     public int? PagesRead { get; set; }
+
     public double? PercentageAdvanced { get; set; }
 }

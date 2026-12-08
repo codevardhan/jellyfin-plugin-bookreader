@@ -16,7 +16,7 @@ namespace JellyfinBookReader.Dto;
 /// </summary>
 public class ProgressDto
 {
-    //  Tier 1: Universal 
+    // Tier 1: Universal
 
     /// <summary>
     /// Overall reading progress, 0–100. The single source of truth for
@@ -39,7 +39,7 @@ public class ProgressDto
     [JsonPropertyName("position")]
     public string? Position { get; set; }
 
-    //  Tier 2: Page position (all formats) 
+    // Tier 2: Page position (all formats)
 
     /// <summary>1-indexed page number within the book.</summary>
     [JsonPropertyName("currentPage")]
@@ -49,7 +49,7 @@ public class ProgressDto
     [JsonPropertyName("totalPages")]
     public int? TotalPages { get; set; }
 
-    //  Tier 3: Chapter info (EPUB / FB2 only) 
+    // Tier 3: Chapter info (EPUB / FB2 only)
 
     /// <summary>0-indexed spine/chapter position.</summary>
     [JsonPropertyName("chapterIndex")]

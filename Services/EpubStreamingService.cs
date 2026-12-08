@@ -49,12 +49,12 @@ public class EpubStreamingService : IBookStreamingService
 
             var (zipPath, contentType) = spine[pageIndex];
 
-            using var zip = ZipFile.OpenRead(filePath);
+            using var zip = await ZipFile.OpenReadAsync(filePath, ct).ConfigureAwait(false);
             var entry = zip.GetEntry(zipPath);
             if (entry == null) return (null, null);
 
             var ms = new MemoryStream((int)entry.Length);
-            using (var stream = entry.Open())
+            using (var stream = await entry.OpenAsync(ct).ConfigureAwait(false))
                 await stream.CopyToAsync(ms, ct).ConfigureAwait(false);
 
             ms.Position = 0;
@@ -78,14 +78,14 @@ public class EpubStreamingService : IBookStreamingService
     private async Task<List<(string ZipPath, string ContentType)>> BuildSpineAsync(
         string filePath, CancellationToken ct)
     {
-        using var zip = ZipFile.OpenRead(filePath);
+        using var zip = await ZipFile.OpenReadAsync(filePath, ct).ConfigureAwait(false);
 
         // Step 1: locate OPF via container.xml
         var containerEntry = zip.GetEntry("META-INF/container.xml");
         if (containerEntry == null) return new();
 
         string opfPath;
-        using (var containerStream = containerEntry.Open())
+        using (var containerStream = await containerEntry.OpenAsync(ct).ConfigureAwait(false))
         {
             var containerDoc = await XDocument
                 .LoadAsync(containerStream, LoadOptions.None, ct)
@@ -107,7 +107,7 @@ public class EpubStreamingService : IBookStreamingService
 
         // Step 2: parse OPF — build id→item map, then walk spine itemrefs
         XDocument opfDoc;
-        using (var opfStream = opfEntry.Open())
+        using (var opfStream = await opfEntry.OpenAsync(ct).ConfigureAwait(false))
             opfDoc = await XDocument
                 .LoadAsync(opfStream, LoadOptions.None, ct)
                 .ConfigureAwait(false);
@@ -120,9 +120,7 @@ public class EpubStreamingService : IBookStreamingService
                 i => i.Attribute("id")!.Value,
                 i => (
                     Href:      i.Attribute("href")?.Value      ?? string.Empty,
-                    MediaType: i.Attribute("media-type")?.Value ?? "application/xhtml+xml"
-                )
-            );
+                    MediaType: i.Attribute("media-type")?.Value ?? "application/xhtml+xml"));
 
         return opfDoc.Descendants(opfNs + "itemref")
             .Select(r => r.Attribute("idref")?.Value ?? string.Empty)

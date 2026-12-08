@@ -41,6 +41,29 @@ public class BookPageCache
     }
 
     /// <summary>
+    /// Deletes every disk cache directory left behind by a previous run.
+    /// Call exactly once, at plugin startup, before any store is created —
+    /// this is destructive and makes no attempt to spare live directories.
+    /// Disk caches are otherwise only removed on an explicit session end, so they
+    /// leak on every crash, restart, or client that simply closes.
+    /// </summary>
+    public void PurgeOrphanedCaches()
+    {
+        try
+        {
+            DiskPageCacheStore.PurgeCacheRoot();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not purge the page cache root at {Root} on startup. " +
+                "Stale page data may accumulate there.",
+                DiskPageCacheStore.CacheRoot);
+        }
+    }
+
+    /// <summary>
     /// Returns the existing store for the book, creating one if this is the first access.
     /// <paramref name="filePath"/> is required only when creating — ignored on cache hits.
     /// </summary>
@@ -62,7 +85,8 @@ public class BookPageCache
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            _logger.LogWarning(ex,
+            _logger.LogWarning(
+                ex,
                 "Cannot create disk cache store for book {BookId} " +
                 "— falling back to in-memory. " +
                 "Run: sudo rm -rf /tmp/jellyfin-bookreader/ to clear stale directories.",
@@ -71,7 +95,7 @@ public class BookPageCache
         }
     }
 
-    //  Convenience pass-throughs used by controller + background service 
+    // Convenience pass-throughs used by controller + background service
 
     public void Set(Guid bookId, string filePath, int page, byte[] data, string contentType) =>
         GetOrCreateStore(bookId, filePath).Set(page, data, contentType);

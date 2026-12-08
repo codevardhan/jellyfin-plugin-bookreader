@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>jellyfin/.github//renovate-presets/plugin"],
+  "packageRules": [
+    {
+      "description": "Never bump packages the Jellyfin server provides at runtime. The plugin binds to the server's copy when it loads, so compiling against a newer Microsoft.Data.Sqlite than the server ships produces a plugin that installs and then silently fails to load.",
+      "matchPackageNames": ["Microsoft.**", "System.**"],
+      "enabled": false
+    }
+  ]
+}

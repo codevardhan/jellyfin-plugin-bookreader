@@ -5,6 +5,8 @@ using Xunit;
 
 namespace JellyfinBookReader.Tests.Services;
 
+// Shares the process-wide cache root with the startup purge, which deletes all of it.
+[Collection(DiskCacheRootCollection.Name)]
 public class DiskPageCacheStoreTests : IDisposable
 {
     // Each test gets its own bookId so stores don't share temp directories.

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Security.Claims;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using JellyfinBookReader.Dto;
@@ -26,6 +25,12 @@ namespace JellyfinBookReader.Api;
 [Authorize]
 public class BookReaderController : ControllerBase
 {
+    /// <summary>Mirrors <c>Jellyfin.Api.Constants.InternalClaimTypes.UserId</c>, which is internal to the server.</summary>
+    private const string JellyfinUserIdClaim = "Jellyfin-UserId";
+
+    /// <summary>Mirrors <c>Jellyfin.Api.Constants.UserRoles.Administrator</c>.</summary>
+    private const string AdministratorRole = "Administrator";
+
     private readonly BookService _bookService;
     private readonly CoverService _coverService;
     private readonly ProgressService _progressService;
@@ -58,12 +63,15 @@ public class BookReaderController : ControllerBase
         _logger = logger;
     }
 
-    //  Helpers 
+    // Helpers
 
+    /// <summary>
+    /// Jellyfin emits the user ID as the "Jellyfin-UserId" claim
+    /// (<c>InternalClaimTypes.UserId</c>), formatted without dashes.
+    /// </summary>
     private Guid GetUserId()
     {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier)
-                 ?? User.FindFirst("Jellyfin-UserId");
+        var claim = User.FindFirst(JellyfinUserIdClaim);
 
         if (claim != null && Guid.TryParse(claim.Value, out var userId))
             return userId;
@@ -71,24 +79,16 @@ public class BookReaderController : ControllerBase
         throw new UnauthorizedAccessException("Could not resolve user ID from auth token.");
     }
 
-    private bool IsAdmin()
-    {
-        var adminClaim = User.FindFirst("Jellyfin-IsApiKey");
-        if (adminClaim != null) return true;
-
-        var roleClaim = User.FindFirst(System.Security.Claims.ClaimTypes.Role);
-        if (roleClaim != null && roleClaim.Value.Contains("admin", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        foreach (var claim in User.Claims)
-        {
-            if (claim.Type.Contains("Administrator", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(claim.Value, "true", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
-    }
+    /// <summary>
+    /// Jellyfin's authentication handler assigns the "Administrator" role to both
+    /// administrator accounts and API keys, so the role claim is the whole check.
+    /// </summary>
+    /// <remarks>
+    /// Do NOT test for the mere presence of the "Jellyfin-IsApiKey" claim: it is
+    /// emitted on every authenticated request with a value of "True" or "False",
+    /// so a presence check silently grants admin to every logged-in user.
+    /// </remarks>
+    private bool IsAdmin() => User.IsInRole(AdministratorRole);
 
     private Func<Guid, ProgressDto?> GetProgressLookup()
     {
@@ -105,7 +105,7 @@ public class BookReaderController : ControllerBase
             new WarmUpRequest(bookId, filePath, startPage, pageCount));
     }
 
-    //  Feature 1: File Serving 
+    // Feature 1: File Serving
 
     /// <summary>
     /// Download the full book file.
@@ -116,7 +116,7 @@ public class BookReaderController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult GetBookFile([FromRoute] Guid id)
     {
-        var item = _bookService.GetBookItem(id);
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -137,7 +137,7 @@ public class BookReaderController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetBookCover([FromRoute] Guid id)
     {
-        var item = _bookService.GetBookItem(id);
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -150,7 +150,7 @@ public class BookReaderController : ControllerBase
         return File(stream, contentType);
     }
 
-    //  Feature 2: Library Browsing 
+    // Feature 2: Library Browsing
 
     /// <summary>
     /// List books with filtering, sorting, and pagination.
@@ -165,7 +165,7 @@ public class BookReaderController : ControllerBase
         var maxPageSize = config?.MaxPageSize ?? 100;
 
         var progressLookup = GetProgressLookup();
-        var result = _bookService.QueryBooks(query, progressLookup, defaultPageSize, maxPageSize);
+        var result = _bookService.QueryBooks(query, GetUserId(), progressLookup, defaultPageSize, maxPageSize);
         return Ok(result);
     }
 
@@ -178,7 +178,7 @@ public class BookReaderController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult GetBook([FromRoute] Guid id)
     {
-        var item = _bookService.GetBookItem(id);
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -195,7 +195,7 @@ public class BookReaderController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult GetAuthors()
     {
-        var authors = _bookService.GetAllAuthors();
+        var authors = _bookService.GetAllAuthors(GetUserId());
         return Ok(new PagedResult<AuthorDto>
         {
             Items = authors,
@@ -214,11 +214,11 @@ public class BookReaderController : ControllerBase
     public IActionResult GetStats()
     {
         var progressLookup = GetProgressLookup();
-        var stats = _bookService.GetCollectionStats(progressLookup);
+        var stats = _bookService.GetCollectionStats(GetUserId(), progressLookup);
         return Ok(stats);
     }
 
-    //  Feature 3: Reading Progress 
+    // Feature 3: Reading Progress
 
     /// <summary>
     /// Get reading progress for the authenticated user on a specific book.
@@ -242,10 +242,12 @@ public class BookReaderController : ControllerBase
     /// </summary>
     [HttpPut("books/{id}/progress")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public IActionResult UpdateProgress([FromRoute] Guid id, [FromBody] ProgressUpdateDto update)
     {
-        var item = _bookService.GetBookItem(id);
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -282,20 +284,22 @@ public class BookReaderController : ControllerBase
     /// PUT /api/BookReader/progress/batch
     /// </summary>
     [HttpPut("progress/batch")]
+    [RequestSizeLimit(PayloadLimits.BatchRequestMaxBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public IActionResult BatchUpdateProgress([FromBody] BatchProgressRequest request)
     {
         if (request.Updates == null || request.Updates.Count == 0)
             return BadRequest(new { error = "No updates provided." });
 
-        if (request.Updates.Count > 100)
-            return BadRequest(new { error = "Maximum 100 updates per batch." });
+        if (request.Updates.Count > PayloadLimits.BatchMaxItems)
+            return BadRequest(new { error = $"Maximum {PayloadLimits.BatchMaxItems} updates per batch." });
 
         var result = _progressService.BatchUpdate(GetUserId(), request);
         return Ok(result);
     }
 
-    //  Feature 4: Reading Sessions 
+    // Feature 4: Reading Sessions
 
     /// <summary>
     /// Begin a reading session and trigger background cache warm-up.
@@ -304,14 +308,17 @@ public class BookReaderController : ControllerBase
     /// </summary>
     [HttpPost("sessions/start")]
     [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult StartSession([FromBody] StartSessionRequest request)
     {
-        var item = _bookService.GetBookItem(request.BookId);
+        var userId = GetUserId();
+
+        var item = _bookService.GetBookItem(request.BookId, userId);
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
-        var result = _sessionService.StartSession(GetUserId(), request.BookId);
+        var result = _sessionService.StartSession(userId, request.BookId);
 
         // Fire warm-up for the first N pages — do not await, must not block response.
         if (_streamingFactory.IsStreamable(item.Path!))
@@ -329,6 +336,7 @@ public class BookReaderController : ControllerBase
     /// </summary>
     [HttpPost("sessions/heartbeat")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult Heartbeat([FromBody] HeartbeatRequest request)
     {
@@ -348,6 +356,7 @@ public class BookReaderController : ControllerBase
     /// </summary>
     [HttpPost("sessions/end")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult EndSession([FromBody] EndSessionRequest request)
     {
@@ -381,7 +390,8 @@ public class BookReaderController : ControllerBase
         if (userId.HasValue && userId.Value != currentUserId)
         {
             if (!IsAdmin())
-                return StatusCode(StatusCodes.Status403Forbidden,
+                return StatusCode(
+                    StatusCodes.Status403Forbidden,
                     new { error = "Admin privileges required to view another user's stats." });
         }
 
@@ -390,20 +400,21 @@ public class BookReaderController : ControllerBase
         return Ok(stats);
     }
 
-    //  Feature 5: Page Streaming 
+    // Feature 5: Page Streaming
 
     /// <summary>
     /// Returns the total page count and format metadata for a streamable book.
     /// Clients should call this once before requesting individual pages.
     /// GET /api/BookReader/books/{id}/manifest
     /// </summary>
+    // No 422 here, unlike the page endpoint: a non-streamable format is still a 200,
+    // carrying IsStreamable = false. That is how a client discovers the difference.
     [HttpGet("books/{id}/manifest")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> GetManifest([FromRoute] Guid id)
     {
-        var item = _bookService.GetBookItem(id);
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -442,10 +453,16 @@ public class BookReaderController : ControllerBase
     [HttpGet("books/{id}/pages/{pageNumber:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> GetPage([FromRoute] Guid id, [FromRoute] int pageNumber)
     {
-        var item = _bookService.GetBookItem(id);
+        // Reject before touching the cache: a negative index would otherwise be
+        // handed to the cache key and the extractors as if it were valid.
+        if (pageNumber < 0)
+            return BadRequest(new { error = "pageNumber must be zero or greater." });
+
+        var item = _bookService.GetBookItem(id, GetUserId());
         if (item == null)
             return NotFound(new { error = "Book not found." });
 
@@ -488,7 +505,7 @@ public class BookReaderController : ControllerBase
         return File(bytes, contentType);
     }
 
-    //  Feature 6: Client Data Blobs 
+    // Feature 6: Client Data Blobs
 
     /// <summary>
     /// Get the client data blob for the authenticated user on a specific book.
@@ -516,6 +533,7 @@ public class BookReaderController : ControllerBase
     /// </summary>
     [HttpPut("books/{id}/client-data")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public IActionResult UpdateClientData([FromRoute] Guid id, [FromBody] ClientDataUpdateDto update)
     {
@@ -557,12 +575,13 @@ public class BookReaderController : ControllerBase
     /// PUT /api/BookReader/client-data/batch
     /// </summary>
     [HttpPut("client-data/batch")]
+    [RequestSizeLimit(PayloadLimits.BatchRequestMaxBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public IActionResult BatchUpdateClientData([FromBody] BatchClientDataRequest request)
     {
-        if (request.Updates.Count > 100)
-            return BadRequest(new { error = "Maximum 100 updates per batch." });
+        if (request.Updates.Count > PayloadLimits.BatchMaxItems)
+            return BadRequest(new { error = $"Maximum {PayloadLimits.BatchMaxItems} updates per batch." });
 
         var response = _clientDataService.BatchUpdate(GetUserId(), request);
         return Ok(response);
