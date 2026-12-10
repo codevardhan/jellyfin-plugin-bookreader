@@ -384,9 +384,29 @@ public class PackagingMetadataTests
     private static string PackageVersion(string package) => PackageVersion(Csproj, package);
 
     private static string PackageVersion(XDocument project, string package) =>
-        (string)PackageReferences(project)
-            .Single(r => (string?)r.Attribute("Include") == package)
-            .Attribute("Version")!;
+        ResolveProperties(
+            project,
+            (string)PackageReferences(project)
+                .Single(r => (string?)r.Attribute("Include") == package)
+                .Attribute("Version")!);
+
+    /// <summary>
+    /// Substitutes <c>$(Name)</c> references with the default the project declares for
+    /// them. The Jellyfin version is held in a property so CI can recompile against a
+    /// later 12.x line; every assertion here is about what a *shipped* build pins, which
+    /// is that default.
+    /// </summary>
+    private static string ResolveProperties(XDocument project, string value) =>
+        Regex.Replace(value, @"\$\((\w+)\)", match =>
+        {
+            var property = project.Descendants()
+                .Where(e => e.Name.LocalName == "PropertyGroup")
+                .Elements()
+                .LastOrDefault(e => e.Name.LocalName == match.Groups[1].Value);
+
+            Assert.True(property != null, $"csproj references $({match.Groups[1].Value}) but never defines it");
+            return property!.Value;
+        });
 
     /// <summary>Packages with no server-provided copy, which must travel in the zip.</summary>
     private static List<string> ShippedPackages() =>

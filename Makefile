@@ -10,7 +10,12 @@ SOLUTION      := $(PLUGIN_NAME).sln
 # Jellyfin framework assemblies (Jellyfin.*, MediaBrowser.*, Microsoft.Extensions.*,
 # Microsoft.Data.Sqlite) are already in Jellyfin's runtime — bundling duplicates
 # causes type identity conflicts. Be explicit: list only what isn't provided by Jellyfin.
-ARTIFACTS := $(PLUGIN_NAME).dll SharpCompress.dll
+#
+# Read straight from build.yaml rather than repeating the list. A hand-maintained
+# copy here silently drifted once already: build.yaml declared the PdfPig
+# assemblies, the Makefile did not copy them, and PDF reading failed at runtime
+# on a server where the package looked fine.
+ARTIFACTS := $(shell awk '/^artifacts:/{f=1;next} f&&/^[[:alnum:]]/{f=0} f&&/^[[:space:]]*-/{gsub(/[" ]/,"");sub(/^-/,"");print}' build.yaml)
 
 # Extract version from build.yaml if present, otherwise default
 VERSION := $(shell grep -m1 '^version:' build.yaml 2>/dev/null | awk '{print $$2}' | tr -d '"' || echo "1.0.0.0")
@@ -68,15 +73,18 @@ package: test publish ## Run tests, then build distributable zip
 	@echo ""
 	@echo "✓ Package ready: $(PACKAGE_NAME) (v$(VERSION))"
 
-package-verify: ## Verify the zip contains all required artifacts
+package-verify: ## Verify the zip contains every artifact build.yaml declares
 	@echo "Verifying package contents..."
-	@if ! unzip -l $(PACKAGE_NAME) | grep -q "$(PLUGIN_NAME).dll"; then \
-		echo "  ✗ MISSING: $(PLUGIN_NAME).dll"; exit 1; \
-	else \
-		echo "  ✓ $(PLUGIN_NAME).dll"; \
-	fi
-	@if unzip -l $(PACKAGE_NAME) | grep -q "meta.json"; then \
-		echo "  ✓ meta.json"; \
+	@missing=0; \
+	for f in $(ARTIFACTS) meta.json; do \
+		if unzip -l $(PACKAGE_NAME) | grep -q " $$f$$"; then \
+			echo "  ✓ $$f"; \
+		else \
+			echo "  ✗ MISSING: $$f"; missing=1; \
+		fi; \
+	done; \
+	if [ $$missing -ne 0 ]; then \
+		echo "Package does not match the artifacts declared in build.yaml."; exit 1; \
 	fi
 
 checksum: ## Print MD5 checksum of the package (for manifest.json)

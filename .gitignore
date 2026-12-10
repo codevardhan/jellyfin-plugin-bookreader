@@ -28,3 +28,6 @@ Thumbs.db
 ## Test results
 TestResults/
 *.trx
+
+## Local working notes
+plans/

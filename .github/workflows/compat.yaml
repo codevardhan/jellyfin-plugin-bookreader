@@ -1,0 +1,52 @@
+name: "🔗 Server Compatibility"
+
+# build.yaml declares targetAbi 12.0.0.0, which is a *floor*: the plugin is
+# expected to load on every 12.x server from 12.0 up. Nothing else in CI checks
+# that claim — the normal build compiles against 12.0 only, so an API Jellyfin
+# changed or removed in a later 12.x would not surface until a user's server
+# failed to load the plugin.
+#
+# This recompiles the same source against each published 12.x line. It never
+# packages or publishes; the shipped artifact is always the 12.0 build.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # A new 12.x can break the floor without this repo changing at all.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  compile-against-server-line:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        jellyfin:
+          - "12.0.0"
+          - "12.1.0"
+          - "12.2.0"
+          - "12.3.0"
+          - "12.4.0"
+    name: "Jellyfin ${{ matrix.jellyfin }}"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build against Jellyfin ${{ matrix.jellyfin }}
+        run: >-
+          dotnet build JellyfinBookReader.csproj
+          -c Release
+          -p:JellyfinVersion=${{ matrix.jellyfin }}

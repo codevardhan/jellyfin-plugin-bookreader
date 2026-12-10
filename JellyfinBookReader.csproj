@@ -49,12 +49,22 @@
     Jellyfin assemblies are provided by the server at runtime.
     Compiled against the 12.0 floor so the plugin cannot accidentally depend on
     an API introduced after the targetAbi declared in build.yaml (12.0.0.0).
+
+    Overridable only so CI can re-compile against a newer server line
+    (-p:JellyfinVersion=12.4.0) to catch a breaking change before users do.
+    Shipped builds must use the default: raising it here without raising
+    targetAbi lets the plugin bind to an API the declared floor lacks, which
+    fails at runtime on 12.0 with nothing at build time to catch it.
   -->
+  <PropertyGroup>
+    <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">12.0.*</JellyfinVersion>
+  </PropertyGroup>
+
   <ItemGroup>
-    <PackageReference Include="Jellyfin.Controller" Version="12.0.*">
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)">
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
-    <PackageReference Include="Jellyfin.Model" Version="12.0.*">
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)">
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
   </ItemGroup>
